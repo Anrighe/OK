@@ -1,5 +1,21 @@
 package it.cardpocket.app
 
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.DecodeHintType
+import com.google.zxing.BinaryBitmap
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import android.view.WindowManager
+import android.content.Intent
 import android.os.Build
 import android.graphics.ImageDecoder
 import android.graphics.Bitmap
@@ -71,7 +87,7 @@ private data class Strings(
     val italian: String, val english: String, val localNote: String, val invalidCode: String,
     val photoOrEmoji: String, val edit: String, val exportWallet: String, val importWallet: String,
     val importWarning: String, val exportSuccess: String, val importSuccess: String,
-    val operationFailed: String
+    val operationFailed: String, val scanImage: String, val addShortcut: String
 )
 
 private fun strings(language: String) = if (language == "en") Strings(
@@ -88,7 +104,7 @@ private fun strings(language: String) = if (language == "en") Strings(
     exportWallet = "Export wallet", importWallet = "Import wallet",
     importWarning = "Importing a wallet replaces the cards currently on this device. Continue?",
     exportSuccess = "Wallet exported", importSuccess = "Wallet imported",
-    operationFailed = "Operation failed"
+    operationFailed = "Operation failed", scanImage = "Scan from image", addShortcut = "Add to home screen"
 ) else Strings(
     cards = "carte", search = "Cerca una carta", emptyTitle = "Il tuo portafoglio è vuoto",
     emptyBody = "Aggiungi una carta scansionando il codice o inserendolo manualmente.",
@@ -103,7 +119,7 @@ private fun strings(language: String) = if (language == "en") Strings(
     edit = "Modifica", exportWallet = "Esporta portafoglio", importWallet = "Importa portafoglio",
     importWarning = "L'importazione sostituirà le carte presenti su questo dispositivo. Continuare?",
     exportSuccess = "Portafoglio esportato", importSuccess = "Portafoglio importato",
-    operationFailed = "Operazione non riuscita"
+    operationFailed = "Operazione non riuscita", scanImage = "Scansiona da immagine", addShortcut = "Aggiungi alla schermata Home"
 )
 
 class MainActivity : ComponentActivity() {
@@ -229,7 +245,7 @@ private fun OkApp(activity: Activity) {
     var showAdd by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showImportConfirm by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<LoyaltyCard?>(null) }
+    var selected by remember { mutableStateOf(cards.find { it.id == activity.intent.getStringExtra("card") }) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var originalPhoto by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
@@ -250,6 +266,18 @@ private fun OkApp(activity: Activity) {
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) copyPickedImage(uri)
+    }
+    val codeImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) try {
+            val bitmap = activity.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it)!! }
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val result = MultiFormatReader().decode(
+                BinaryBitmap(HybridBinarizer(RGBLuminanceSource(bitmap.width, bitmap.height, pixels))),
+                mapOf(DecodeHintType.TRY_HARDER to true)
+            )
+            code = result.text; format = result.barcodeFormat.name
+        } catch (_: Throwable) { Toast.makeText(activity, s.operationFailed, Toast.LENGTH_LONG).show() }
     }
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success) pendingPhoto = photoFile?.absolutePath else photoFile?.delete()
@@ -313,7 +341,8 @@ private fun OkApp(activity: Activity) {
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
-                        items(cards.filter { it.name.contains(query, true) || it.code.contains(query, true) }, key = { it.id }) { card ->
+                        items(cards.filter { it.name.contains(query, true) || it.code.contains(query, true) }
+                            .sortedByDescending { store.setting("uses_${it.id}", "0").toInt() }, key = { it.id }) { card ->
                             Card(Modifier.fillMaxWidth().clickable { selected = card }, shape = RoundedCornerShape(18.dp)) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     CardIdentity(card, Modifier.size(54.dp))
@@ -382,6 +411,7 @@ private fun OkApp(activity: Activity) {
                 } }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(s.scan)
                 }
+                OutlinedButton(onClick = { codeImagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(s.scanImage) }
                 OutlinedButton(onClick = {
                     val file = File(activity.filesDir, "card-${UUID.randomUUID()}.jpg")
                     photoFile = file
@@ -409,27 +439,46 @@ private fun OkApp(activity: Activity) {
         )
 
         selected?.let { card ->
-            AlertDialog(onDismissRequest = { selected = null }, title = { Text(card.name) },
-                text = { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    CardIdentity(card, Modifier.fillMaxWidth().height(100.dp))
-                    Spacer(Modifier.height(14.dp))
-                    BarcodeView(card.code, card.format, s.invalidCode, Modifier.fillMaxWidth().height(170.dp))
-                    Spacer(Modifier.height(8.dp)); Text(card.code, style = MaterialTheme.typography.bodyMedium)
-                } },
-                confirmButton = { TextButton(onClick = { selected = null }) { Text(s.close) } },
-                dismissButton = { Row {
-                    TextButton(onClick = {
-                        editingId = card.id; originalPhoto = card.photoPath
-                        name = card.name; code = card.code; format = card.format
-                        pendingPhoto = card.photoPath; emoji = card.emoji
-                        selected = null; showAdd = true
-                    }) { Icon(Icons.Default.Edit, null); Text(s.edit) }
-                    TextButton(onClick = {
-                        card.photoPath?.let { File(it).delete() }
-                        cards = cards.filterNot { it.id == card.id }; store.save(cards); selected = null
-                    }) { Icon(Icons.Default.Delete, null); Text(s.delete) }
-                } }
-            )
+            Dialog(onDismissRequest = { selected = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                val window = (LocalView.current.parent as DialogWindowProvider).window
+                LaunchedEffect(card.id) {
+                    window.attributes = window.attributes.apply { screenBrightness = 1f }
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    store.saveSetting("uses_${card.id}", (store.setting("uses_${card.id}", "0").toInt() + 1).toString())
+                }
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(card.name, style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(14.dp))
+                        CardIdentity(card, Modifier.fillMaxWidth().height(100.dp))
+                        Spacer(Modifier.height(14.dp))
+                        BarcodeView(card.code, card.format, s.invalidCode, Modifier.fillMaxWidth().height(360.dp))
+                        Spacer(Modifier.height(8.dp)); Text(card.code, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(onClick = {
+                            val shortcut = ShortcutInfoCompat.Builder(activity, card.id)
+                                .setShortLabel(card.name)
+                                .setIcon(IconCompat.createWithResource(activity, R.mipmap.ic_launcher))
+                                .setIntent(Intent(activity, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("card", card.id))
+                                .build()
+                            ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
+                        }) { Text(s.addShortcut) }
+                        Row {
+                            TextButton(onClick = {
+                                editingId = card.id; originalPhoto = card.photoPath
+                                name = card.name; code = card.code; format = card.format
+                                pendingPhoto = card.photoPath; emoji = card.emoji
+                                selected = null; showAdd = true
+                            }) { Icon(Icons.Default.Edit, null); Text(s.edit) }
+                            TextButton(onClick = {
+                                card.photoPath?.let { File(it).delete() }
+                                cards = cards.filterNot { it.id == card.id }; store.save(cards); selected = null
+                            }) { Icon(Icons.Default.Delete, null); Text(s.delete) }
+                            TextButton(onClick = { selected = null }) { Text(s.close) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -1,20 +1,33 @@
 # OK - Odio Klarna
 
-Android loyalty-card wallet built with Kotlin and Jetpack Compose.
+A simple Android wallet for loyalty cards and QR codes (Kotlin, Jetpack Compose).
 
 ## Features
-- Italian and English interface, selectable in Settings.
-- Light and dark themes.
-- Loyalty cards with barcode/QR, photo or emoji.
-- Edit existing cards.
-- Local persistence using SharedPreferences and app-private files.
-- Android Auto Backup for the card data and card images when a backup transport/account is configured on the device.
-- Manual wallet export/import as a ZIP archive, including images.
+- Barcode/QR cards with photo or emoji; add and edit
+- Scan with the camera or from an image
+- Full-screen code view with max brightness and screen kept on
+- Most used cards listed first
+- Home screen shortcuts to cards
+- Italian and English; light and dark themes
+- Cards stored locally on the device
+- Android Auto Backup to Google
+- Wallet export/import as ZIP, including images
 
-## Build on Windows
-Run `build.bat` from this project directory. The APK is copied to `output\OK-debug.apk`.
+## Build (Windows)
+Requirements: Android 8.0+ device; JDK 21, Android SDK (platform 35, build-tools 35.0.0) in `C:\Android`, Gradle 8.11.1 on PATH.
 
-The application ID remains `it.cardpocket.app` so this version can update the earlier CardPocket/OK installation and retain its local data. The version code has been increased to 2.
+```powershell
+.\build.bat
+```
 
-## Backup notes
-Android Auto Backup is best-effort and depends on the device's backup configuration and available backup transport. The app always continues to save cards locally. For a portable copy independent of Google Backup, use **Settings → Export wallet** and keep the resulting ZIP somewhere outside the app. Use **Import wallet** to restore it; importing replaces the current wallet on the device.
+APK: `output\OK-debug.apk`
+
+Keep the same signing key (`%USERPROFILE%\.android\debug.keystore`), otherwise a new build can't update the installed app or restore its backup.
+
+## Release
+Publish a GitHub release with a tag such as `v1.2.0-beta`; the APK is built and attached to it. Requires the `DEBUG_KEYSTORE_BASE64` repository secret (`debug.keystore` in Base64).
+
+## Backup
+Auto Backup needs Google backup enabled on the phone. It runs periodically, is limited to 25 MB and is not guaranteed. Photos are compressed on Android 9+.
+
+For a safe copy, use **Settings → Export wallet**. **Import wallet** replaces the current cards.
