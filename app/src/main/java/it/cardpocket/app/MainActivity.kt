@@ -1,5 +1,12 @@
 package it.cardpocket.app
 
+import com.google.mlkit.vision.barcode.common.Barcode
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.MultiFormatReader
@@ -68,13 +75,22 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+private enum class Theme { SYSTEM, LIGHT, DARK }
+private enum class Language { IT, EN }
+
+private const val EXTRA_CARD = "card"
+private val CARD_COLORS = listOf(0, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt())
+
 private data class LoyaltyCard(
     val id: String,
     val name: String,
     val code: String,
     val format: String,
     val photoPath: String?,
-    val emoji: String = ""
+    val emoji: String = "",
+    val favorite: Boolean = false,
+    val note: String = "",
+    val color: Int = 0
 )
 
 private data class Strings(
@@ -87,10 +103,11 @@ private data class Strings(
     val italian: String, val english: String, val localNote: String, val invalidCode: String,
     val photoOrEmoji: String, val edit: String, val exportWallet: String, val importWallet: String,
     val importWarning: String, val exportSuccess: String, val importSuccess: String,
-    val operationFailed: String, val scanImage: String, val addShortcut: String
+    val operationFailed: String, val scanImage: String, val addShortcut: String,
+    val system: String, val note: String, val color: String, val favorite: String
 )
 
-private fun strings(language: String) = if (language == "en") Strings(
+private fun strings(language: Language) = if (language == Language.EN) Strings(
     cards = "cards", search = "Search cards", emptyTitle = "Your wallet is empty",
     emptyBody = "Add a card by scanning its code or entering it manually.",
     addFirst = "Add your first card", addCard = "Add card", open = "Open", newCard = "New card",
@@ -104,7 +121,8 @@ private fun strings(language: String) = if (language == "en") Strings(
     exportWallet = "Export wallet", importWallet = "Import wallet",
     importWarning = "Importing a wallet replaces the cards currently on this device. Continue?",
     exportSuccess = "Wallet exported", importSuccess = "Wallet imported",
-    operationFailed = "Operation failed", scanImage = "Scan from image", addShortcut = "Add to home screen"
+    operationFailed = "Operation failed", scanImage = "Scan from image", addShortcut = "Add to home screen",
+    system = "System", note = "Notes", color = "Color", favorite = "Favorite"
 ) else Strings(
     cards = "carte", search = "Cerca una carta", emptyTitle = "Il tuo portafoglio è vuoto",
     emptyBody = "Aggiungi una carta scansionando il codice o inserendolo manualmente.",
@@ -119,7 +137,8 @@ private fun strings(language: String) = if (language == "en") Strings(
     edit = "Modifica", exportWallet = "Esporta portafoglio", importWallet = "Importa portafoglio",
     importWarning = "L'importazione sostituirà le carte presenti su questo dispositivo. Continuare?",
     exportSuccess = "Portafoglio esportato", importSuccess = "Portafoglio importato",
-    operationFailed = "Operazione non riuscita", scanImage = "Scansiona da immagine", addShortcut = "Aggiungi alla schermata Home"
+    operationFailed = "Operazione non riuscita", scanImage = "Scansiona da immagine", addShortcut = "Aggiungi alla schermata Home",
+    system = "Sistema", note = "Note", color = "Colore", favorite = "Preferita"
 )
 
 class MainActivity : ComponentActivity() {
@@ -158,8 +177,9 @@ private class CardStore(context: Context) {
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 LoyaltyCard(o.getString("id"), o.getString("name"), o.getString("code"),
-                    o.optString("format", "QR_CODE"), o.optString("photo").ifBlank { null },
-                    o.optString("emoji", ""))
+                    o.optString("format", BarcodeFormat.QR_CODE.name), o.optString("photo").ifBlank { null },
+                    o.optString("emoji", ""),
+                    o.optBoolean("favorite"), o.optString("note"), o.optInt("color"))
             }
         } catch (_: Exception) { emptyList() }
     }
@@ -168,7 +188,8 @@ private class CardStore(context: Context) {
         val arr = JSONArray()
         cards.forEach { c -> arr.put(JSONObject().put("id", c.id).put("name", c.name)
             .put("code", c.code).put("format", c.format).put("photo", c.photoPath ?: "")
-            .put("emoji", c.emoji)) }
+            .put("emoji", c.emoji)
+            .put("favorite", c.favorite).put("note", c.note).put("color", c.color)) }
         prefs.edit().putString("items", arr.toString()).apply()
         shrinkPhotos()
     }
@@ -192,7 +213,8 @@ private class CardStore(context: Context) {
                 } ?: ""
                 arr.put(JSONObject().put("id", card.id).put("name", card.name)
                     .put("code", card.code).put("format", card.format)
-                    .put("photo", photoEntry).put("emoji", card.emoji))
+                    .put("photo", photoEntry).put("emoji", card.emoji)
+                    .put("favorite", card.favorite).put("note", card.note).put("color", card.color))
             }
             zip.putNextEntry(ZipEntry("cards.json"))
             zip.write(JSONObject().put("version", 1).put("cards", arr).toString().toByteArray(Charsets.UTF_8))
@@ -227,8 +249,9 @@ private class CardStore(context: Context) {
                 file.absolutePath
             }
             imported += LoyaltyCard(o.optString("id").ifBlank { UUID.randomUUID().toString() },
-                o.getString("name"), o.getString("code"), o.optString("format", "CODE_128"),
-                photoPath, o.optString("emoji", ""))
+                o.getString("name"), o.getString("code"), o.optString("format", BarcodeFormat.CODE_128.name),
+                photoPath, o.optString("emoji", ""),
+                o.optBoolean("favorite"), o.optString("note"), o.optInt("color"))
         }
         return imported
     }
@@ -239,20 +262,23 @@ private class CardStore(context: Context) {
 private fun OkApp(activity: Activity) {
     val store = remember { CardStore(activity) }
     var cards by remember { mutableStateOf(store.load()) }
-    var language by remember { mutableStateOf(store.setting("language", "it")) }
-    var darkTheme by remember { mutableStateOf(store.setting("theme", "light") == "dark") }
+    var language by remember { mutableStateOf(Language.entries.find { it.name.equals(store.setting("language", ""), true) } ?: Language.IT) }
+    var theme by remember { mutableStateOf(Theme.entries.find { it.name.equals(store.setting("theme", ""), true) } ?: Theme.SYSTEM) }
+    val darkTheme = if (theme == Theme.SYSTEM) isSystemInDarkTheme() else theme == Theme.DARK
     val s = strings(language)
     var showAdd by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showImportConfirm by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(cards.find { it.id == activity.intent.getStringExtra("card") }) }
+    var selected by remember { mutableStateOf(cards.find { it.id == activity.intent.getStringExtra(EXTRA_CARD) }) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var originalPhoto by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var format by remember { mutableStateOf("CODE_128") }
+    var format by remember { mutableStateOf(BarcodeFormat.CODE_128.name) }
     var pendingPhoto by remember { mutableStateOf<String?>(null) }
     var emoji by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var photoFile by remember { mutableStateOf<File?>(null) }
 
@@ -320,8 +346,8 @@ private fun OkApp(activity: Activity) {
                 }
             ) },
             floatingActionButton = { FloatingActionButton(onClick = {
-                editingId = null; originalPhoto = null; name = ""; code = ""; format = "CODE_128"
-                pendingPhoto = null; emoji = ""; showAdd = true
+                editingId = null; originalPhoto = null; name = ""; code = ""; format = BarcodeFormat.CODE_128.name
+                pendingPhoto = null; emoji = ""; note = ""; color = 0; showAdd = true
             }) { Icon(Icons.Default.Add, contentDescription = s.addCard) } }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
@@ -334,20 +360,23 @@ private fun OkApp(activity: Activity) {
                             Spacer(Modifier.height(12.dp)); Text(s.emptyTitle, style = MaterialTheme.typography.titleMedium)
                             Text(s.emptyBody, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(16.dp)); Button(onClick = {
-                                editingId = null; originalPhoto = null; name = ""; code = ""; format = "CODE_128"
-                                pendingPhoto = null; emoji = ""; showAdd = true
+                                editingId = null; originalPhoto = null; name = ""; code = ""; format = BarcodeFormat.CODE_128.name
+                                pendingPhoto = null; emoji = ""; note = ""; color = 0; showAdd = true
                             }) { Text(s.addFirst) }
                         }
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
                         items(cards.filter { it.name.contains(query, true) || it.code.contains(query, true) }
-                            .sortedByDescending { store.setting("uses_${it.id}", "0").toInt() }, key = { it.id }) { card ->
-                            Card(Modifier.fillMaxWidth().clickable { selected = card }, shape = RoundedCornerShape(18.dp)) {
+                            .sortedWith(compareByDescending<LoyaltyCard> { it.favorite }
+                                .thenByDescending { store.setting("uses_${it.id}", "0").toInt() }), key = { it.id }) { card ->
+                            Card(Modifier.fillMaxWidth().clickable { selected = card }, shape = RoundedCornerShape(18.dp),
+                                colors = if (card.color == 0) CardDefaults.cardColors() else CardDefaults.cardColors(
+                                    containerColor = Color(card.color).copy(alpha = .25f).compositeOver(MaterialTheme.colorScheme.surface))) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     CardIdentity(card, Modifier.size(54.dp))
                                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                        Text(card.name, fontWeight = FontWeight.SemiBold)
+                                        Text((if (card.favorite) "★ " else "") + card.name, fontWeight = FontWeight.SemiBold)
                                         Text("${card.format} · ${card.code.take(22)}${if (card.code.length > 22) "…" else ""}",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                     }
@@ -365,20 +394,19 @@ private fun OkApp(activity: Activity) {
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(s.language, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = language == "it", onClick = { language = "it"; store.saveSetting("language", "it") })
-                    Text(s.italian, modifier = Modifier.clickable { language = "it"; store.saveSetting("language", "it") })
+                    RadioButton(selected = language == Language.IT, onClick = { language = Language.IT; store.saveSetting("language", Language.IT.name.lowercase()) })
+                    Text(s.italian, modifier = Modifier.clickable { language = Language.IT; store.saveSetting("language", Language.IT.name.lowercase()) })
                     Spacer(Modifier.width(12.dp))
-                    RadioButton(selected = language == "en", onClick = { language = "en"; store.saveSetting("language", "en") })
-                    Text(s.english, modifier = Modifier.clickable { language = "en"; store.saveSetting("language", "en") })
+                    RadioButton(selected = language == Language.EN, onClick = { language = Language.EN; store.saveSetting("language", Language.EN.name.lowercase()) })
+                    Text(s.english, modifier = Modifier.clickable { language = Language.EN; store.saveSetting("language", Language.EN.name.lowercase()) })
                 }
                 HorizontalDivider()
                 Text(s.theme, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = !darkTheme, onClick = { darkTheme = false; store.saveSetting("theme", "light") })
-                    Text(s.light, modifier = Modifier.clickable { darkTheme = false; store.saveSetting("theme", "light") })
-                    Spacer(Modifier.width(12.dp))
-                    RadioButton(selected = darkTheme, onClick = { darkTheme = true; store.saveSetting("theme", "dark") })
-                    Text(s.dark, modifier = Modifier.clickable { darkTheme = true; store.saveSetting("theme", "dark") })
+                listOf(Theme.SYSTEM to s.system, Theme.LIGHT to s.light, Theme.DARK to s.dark).forEach { (value, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = theme == value, onClick = { theme = value; store.saveSetting("theme", value.name.lowercase()) })
+                        Text(label, modifier = Modifier.clickable { theme = value; store.saveSetting("theme", value.name.lowercase()) })
+                    }
                 }
                 HorizontalDivider()
                 OutlinedButton(onClick = { showSettings = false; exportLauncher.launch("OK-wallet.zip") }, modifier = Modifier.fillMaxWidth()) { Text(s.exportWallet) }
@@ -403,7 +431,7 @@ private fun OkApp(activity: Activity) {
                 if (pendingPhoto != null && pendingPhoto != originalPhoto && cards.none { it.photoPath == pendingPhoto }) File(pendingPhoto!!).delete()
                 showAdd = false; editingId = null
             }, title = { Text(if (editingId == null) s.newCard else s.edit) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(s.storeName) }, singleLine = true)
                 OutlinedTextField(code, { code = it }, label = { Text(s.code) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
                 OutlinedButton(onClick = { scanner.startScan().addOnSuccessListener { result ->
@@ -420,14 +448,25 @@ private fun OkApp(activity: Activity) {
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (pendingPhoto == null) s.takePhoto else s.imageSelected) }
                 OutlinedButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(s.chooseImage) }
                 OutlinedTextField(emoji, { emoji = it }, label = { Text(s.emoji) }, singleLine = true, placeholder = { Text("🏬 🛒 ⭐") })
+                OutlinedTextField(note, { note = it }, label = { Text(s.note) })
+                Text(s.color)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CARD_COLORS.forEach { option ->
+                        Box(Modifier.size(32.dp)
+                            .background(if (option == 0) Color.LightGray else Color(option), CircleShape)
+                            .clickable { color = option }, contentAlignment = Alignment.Center) {
+                            if (color == option) Icon(Icons.Default.Check, null, tint = Color.Black)
+                        }
+                    }
+                }
                 Text(s.photoOrEmoji, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } },
             confirmButton = { Button(enabled = name.isNotBlank() && code.isNotBlank(), onClick = {
                 val updated = if (editingId == null) {
-                    cards + LoyaltyCard(UUID.randomUUID().toString(), name.trim(), code.trim(), format, pendingPhoto, emoji.trim())
+                    cards + LoyaltyCard(UUID.randomUUID().toString(), name.trim(), code.trim(), format, pendingPhoto, emoji.trim(), note = note.trim(), color = color)
                 } else {
                     cards.map { card -> if (card.id == editingId) card.copy(name = name.trim(), code = code.trim(),
-                        format = format, photoPath = pendingPhoto, emoji = emoji.trim()) else card }
+                        format = format, photoPath = pendingPhoto, emoji = emoji.trim(), note = note.trim(), color = color) else card }
                 }
                 if (editingId != null && originalPhoto != null && originalPhoto != pendingPhoto) File(originalPhoto!!).delete()
                 cards = updated; store.save(updated); showAdd = false; editingId = null; originalPhoto = null
@@ -455,11 +494,20 @@ private fun OkApp(activity: Activity) {
                         BarcodeView(card.code, card.format, s.invalidCode, Modifier.fillMaxWidth().height(360.dp))
                         Spacer(Modifier.height(8.dp)); Text(card.code, style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(16.dp))
+                        if (card.note.isNotBlank()) {
+                            Text(card.note)
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        TextButton(onClick = {
+                            val updated = card.copy(favorite = !card.favorite)
+                            cards = cards.map { if (it.id == card.id) updated else it }
+                            store.save(cards); selected = updated
+                        }) { Icon(if (card.favorite) Icons.Default.Star else Icons.Default.StarBorder, null); Text(s.favorite) }
                         OutlinedButton(onClick = {
                             val shortcut = ShortcutInfoCompat.Builder(activity, card.id)
                                 .setShortLabel(card.name)
                                 .setIcon(IconCompat.createWithResource(activity, R.mipmap.ic_launcher))
-                                .setIntent(Intent(activity, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("card", card.id))
+                                .setIntent(Intent(activity, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CARD, card.id))
                                 .build()
                             ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
                         }) { Text(s.addShortcut) }
@@ -467,7 +515,7 @@ private fun OkApp(activity: Activity) {
                             TextButton(onClick = {
                                 editingId = card.id; originalPhoto = card.photoPath
                                 name = card.name; code = card.code; format = card.format
-                                pendingPhoto = card.photoPath; emoji = card.emoji
+                                pendingPhoto = card.photoPath; emoji = card.emoji; note = card.note; color = card.color
                                 selected = null; showAdd = true
                             }) { Icon(Icons.Default.Edit, null); Text(s.edit) }
                             TextButton(onClick = {
@@ -496,14 +544,26 @@ private fun CardIdentity(card: LoyaltyCard, modifier: Modifier = Modifier) {
 }
 
 private fun Int.toFormatName(): String = when (this) {
-    1 -> "CODE_128"; 2 -> "CODE_39"; 4 -> "CODE_93"; 8 -> "CODABAR"; 16 -> "DATA_MATRIX"; 32 -> "EAN_13"; 64 -> "EAN_8"; 128 -> "ITF"; 256 -> "QR_CODE"; 512 -> "UPC_A"; 1024 -> "UPC_E"; 2048 -> "PDF_417"; 4096 -> "AZTEC"; else -> "CODE_128"
-}
+    Barcode.FORMAT_CODE_39 -> BarcodeFormat.CODE_39
+    Barcode.FORMAT_CODE_93 -> BarcodeFormat.CODE_93
+    Barcode.FORMAT_CODABAR -> BarcodeFormat.CODABAR
+    Barcode.FORMAT_DATA_MATRIX -> BarcodeFormat.DATA_MATRIX
+    Barcode.FORMAT_EAN_13 -> BarcodeFormat.EAN_13
+    Barcode.FORMAT_EAN_8 -> BarcodeFormat.EAN_8
+    Barcode.FORMAT_ITF -> BarcodeFormat.ITF
+    Barcode.FORMAT_QR_CODE -> BarcodeFormat.QR_CODE
+    Barcode.FORMAT_UPC_A -> BarcodeFormat.UPC_A
+    Barcode.FORMAT_UPC_E -> BarcodeFormat.UPC_E
+    Barcode.FORMAT_PDF417 -> BarcodeFormat.PDF_417
+    Barcode.FORMAT_AZTEC -> BarcodeFormat.AZTEC
+    else -> BarcodeFormat.CODE_128
+}.name
 
 @Composable
 private fun BarcodeView(value: String, format: String, invalidMessage: String, modifier: Modifier = Modifier) {
     val matrix = remember(value, format) {
         try {
-            val f = when (format) { "QR_CODE" -> BarcodeFormat.QR_CODE; "EAN_13" -> BarcodeFormat.EAN_13; "EAN_8" -> BarcodeFormat.EAN_8; "UPC_A" -> BarcodeFormat.UPC_A; "UPC_E" -> BarcodeFormat.UPC_E; "ITF" -> BarcodeFormat.ITF; "CODE_39" -> BarcodeFormat.CODE_39; "CODE_93" -> BarcodeFormat.CODE_93; "CODABAR" -> BarcodeFormat.CODABAR; "DATA_MATRIX" -> BarcodeFormat.DATA_MATRIX; "PDF_417" -> BarcodeFormat.PDF_417; "AZTEC" -> BarcodeFormat.AZTEC; else -> BarcodeFormat.CODE_128 }
+            val f = runCatching { BarcodeFormat.valueOf(format) }.getOrDefault(BarcodeFormat.CODE_128)
             MultiFormatWriter().encode(value, f, 1000, 500)
         } catch (_: Exception) { null }
     }
