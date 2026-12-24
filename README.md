@@ -1,6 +1,21 @@
 # OK - Odio Klarna
 
-A simple Android wallet for loyalty cards and QR codes (Kotlin, Jetpack Compose).
+<p align="center">
+  <strong>A simple, privacy-focused Android wallet for loyalty cards and QR codes.</strong>
+</p>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/6ef2b7d3-47a5-4c63-aa61-e19bcdac3ae4" width="32%" alt="Home screen">
+  &nbsp;&nbsp;
+  <img src="https://github.com/user-attachments/assets/58d28273-c5a8-441d-ab8a-d7d36e51ff39" width="32%" alt="Loyalty card screen">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
+  <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android">
+  <img src="https://img.shields.io/badge/Material%203-6750A4?style=for-the-badge&logo=materialdesign&logoColor=white" alt="Material 3">
+</p>
 
 ## Features
 - Barcode/QR cards with photo or emoji; add and edit
