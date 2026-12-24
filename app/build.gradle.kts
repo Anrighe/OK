@@ -11,8 +11,8 @@ android {
         applicationId = "it.cardpocket.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 2       // was: versionCode = 2
+        versionName = System.getenv("VERSION_NAME") ?: "1.1"            // was: versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
