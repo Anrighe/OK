@@ -44,6 +44,8 @@ Keep the same signing key (`%USERPROFILE%\.android\debug.keystore`), otherwise a
 Publish a GitHub release with a tag such as `v1.2.0-beta`; the APK is built and attached to it. Requires the `DEBUG_KEYSTORE_BASE64` repository secret (`debug.keystore` in Base64).
  
 ## Backup
+When uninstalling on Android 10+, tick **keep app data** to get your cards back automatically on reinstall.
+ 
 Auto Backup needs Google backup enabled on the phone. It runs periodically, is limited to 25 MB and is not guaranteed. Photos are compressed on Android 9+.
  
 For a safe copy, use **Settings → Export wallet**. **Import wallet** replaces the current cards.
