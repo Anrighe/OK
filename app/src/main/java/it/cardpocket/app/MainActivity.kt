@@ -1,5 +1,8 @@
 package it.cardpocket.app
 
+import androidx.compose.ui.draw.rotate
+import android.os.SystemClock
+import android.app.KeyguardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -110,7 +113,7 @@ private data class Strings(
     val importWarning: String, val exportSuccess: String, val importSuccess: String,
     val operationFailed: String, val scanImage: String, val addShortcut: String,
     val system: String, val note: String, val color: String, val favorite: String,
-    val version: String
+    val version: String, val lock: String, val confirmDelete: String, val duplicate: String, val rotate: String
 )
 
 private fun strings(language: Language) = if (language == Language.EN) Strings(
@@ -128,7 +131,8 @@ private fun strings(language: Language) = if (language == Language.EN) Strings(
     importWarning = "Importing a wallet replaces the cards currently on this device. Continue?",
     exportSuccess = "Wallet exported", importSuccess = "Wallet imported",
     operationFailed = "Operation failed", scanImage = "Scan from image", addShortcut = "Add to home screen",
-    system = "System", note = "Notes", color = "Color", favorite = "Favorite", version = "Version"
+    system = "System", note = "Notes", color = "Color", favorite = "Favorite", version = "Version", lock = "Lock app", confirmDelete = "Delete this card?",
+    duplicate = "A card with this code already exists", rotate = "Rotate"
 ) else Strings(
     cards = "carte", search = "Cerca una carta", emptyTitle = "Il tuo portafoglio è vuoto",
     emptyBody = "Aggiungi una carta scansionando il codice o inserendolo manualmente.",
@@ -144,10 +148,27 @@ private fun strings(language: Language) = if (language == Language.EN) Strings(
     importWarning = "L'importazione sostituirà le carte presenti su questo dispositivo. Continuare?",
     exportSuccess = "Portafoglio esportato", importSuccess = "Portafoglio importato",
     operationFailed = "Operazione non riuscita", scanImage = "Scansiona da immagine", addShortcut = "Aggiungi alla schermata Home",
-    system = "Sistema", note = "Note", color = "Colore", favorite = "Preferita", version = "Versione"
+    system = "Sistema", note = "Note", color = "Colore", favorite = "Preferita", version = "Versione", lock = "Blocca app", confirmDelete = "Eliminare questa carta?",
+    duplicate = "Esiste già una carta con questo codice", rotate = "Ruota"
 )
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        var locked by mutableStateOf(true)
+        private var stoppedAt = 0L
+    }
+
+    // Lock again after a minute in background, so camera and file pickers don't trigger it
+    override fun onStart() {
+        super.onStart()
+        if (SystemClock.elapsedRealtime() - stoppedAt > 60_000) locked = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        stoppedAt = SystemClock.elapsedRealtime()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { OkApp(this) }
@@ -333,6 +354,19 @@ private fun OkApp(activity: Activity) {
             Toast.makeText(activity, s.importSuccess, Toast.LENGTH_SHORT).show()
         } catch (_: Exception) { Toast.makeText(activity, s.operationFailed, Toast.LENGTH_LONG).show() }
     }
+    var confirmDelete by remember { mutableStateOf<LoyaltyCard?>(null) }
+    val keyguard = activity.getSystemService(KeyguardManager::class.java)
+    var lockEnabled by remember { mutableStateOf(store.setting("lock", "false") == "true") }
+    val locked = lockEnabled && MainActivity.locked
+    val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) MainActivity.locked = false else activity.finish()
+    }
+    LaunchedEffect(locked) {
+        if (locked) {
+            val intent = keyguard.createConfirmDeviceCredentialIntent("OK", null)
+            if (intent != null) unlockLauncher.launch(intent) else MainActivity.locked = false
+        }
+    }
     val scanner = remember { GmsBarcodeScanning.getClient(activity) }
 
     val colors = if (darkTheme) darkColorScheme(
@@ -344,6 +378,10 @@ private fun OkApp(activity: Activity) {
     )
 
     MaterialTheme(colorScheme = colors) {
+        if (locked) {
+            Surface(Modifier.fillMaxSize()) {}
+            return@MaterialTheme
+        }
         Scaffold(
             topBar = { TopAppBar(
                 title = {
@@ -420,6 +458,17 @@ private fun OkApp(activity: Activity) {
                     }
                 }
                 HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.lock, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Switch(checked = lockEnabled, onCheckedChange = { enabled ->
+                        if (enabled && !keyguard.isDeviceSecure) Toast.makeText(activity, s.operationFailed, Toast.LENGTH_LONG).show()
+                        else {
+                            MainActivity.locked = false
+                            lockEnabled = enabled; store.saveSetting("lock", enabled.toString())
+                        }
+                    })
+                }
+                HorizontalDivider()
                 OutlinedButton(onClick = { showSettings = false; exportLauncher.launch("OK-wallet.zip") }, modifier = Modifier.fillMaxWidth()) { Text(s.exportWallet) }
                 OutlinedButton(onClick = { showSettings = false; showImportConfirm = true }, modifier = Modifier.fillMaxWidth()) { Text(s.importWallet) }
                 Text(s.localNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -445,6 +494,7 @@ private fun OkApp(activity: Activity) {
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(s.storeName) }, singleLine = true)
                 OutlinedTextField(code, { code = it }, label = { Text(s.code) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
+                if (cards.any { it.id != editingId && it.code == code.trim() }) Text(s.duplicate, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(onClick = { scanner.startScan().addOnSuccessListener { result ->
                     code = result.rawValue ?: ""; format = result.format.toFormatName()
                 } }, modifier = Modifier.fillMaxWidth()) {
@@ -515,7 +565,12 @@ private fun OkApp(activity: Activity) {
                         Spacer(Modifier.height(14.dp))
                         CardIdentity(card, Modifier.fillMaxWidth().height(100.dp))
                         Spacer(Modifier.height(14.dp))
-                        BarcodeView(card.code, card.format, s.invalidCode, Modifier.fillMaxWidth().height(360.dp))
+                        var rotated by remember(card.id) { mutableStateOf(false) }
+                        if (rotated) Box(Modifier.fillMaxWidth().height(480.dp), contentAlignment = Alignment.Center) {
+                            BarcodeView(card.code, card.format, s.invalidCode, Modifier.requiredSize(480.dp, 240.dp).rotate(90f))
+                        } else BarcodeView(card.code, card.format, s.invalidCode, Modifier.fillMaxWidth().height(360.dp))
+                        if (card.format !in listOf(BarcodeFormat.QR_CODE.name, BarcodeFormat.DATA_MATRIX.name, BarcodeFormat.AZTEC.name))
+                            TextButton(onClick = { rotated = !rotated }) { Text(s.rotate) }
                         Spacer(Modifier.height(8.dp)); Text(card.code, style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(16.dp))
                         if (card.note.isNotBlank()) {
@@ -542,15 +597,24 @@ private fun OkApp(activity: Activity) {
                                 pendingPhoto = card.photoPath; emoji = card.emoji; note = card.note; color = card.color
                                 selected = null; showAdd = true
                             }) { Icon(Icons.Default.Edit, null); Text(s.edit) }
-                            TextButton(onClick = {
-                                card.photoPath?.let { File(it).delete() }
-                                cards = cards.filterNot { it.id == card.id }; store.save(cards); selected = null
-                            }) { Icon(Icons.Default.Delete, null); Text(s.delete) }
+                            TextButton(onClick = { confirmDelete = card }) { Icon(Icons.Default.Delete, null); Text(s.delete) }
                             TextButton(onClick = { selected = null }) { Text(s.close) }
                         }
                     }
                 }
             }
+        }
+        confirmDelete?.let { card ->
+            AlertDialog(
+                onDismissRequest = { confirmDelete = null },
+                title = { Text(s.confirmDelete) }, text = { Text(card.name) },
+                confirmButton = { TextButton(onClick = {
+                    card.photoPath?.let { File(it).delete() }
+                    cards = cards.filterNot { it.id == card.id }; store.save(cards)
+                    confirmDelete = null; selected = null
+                }) { Text(s.delete) } },
+                dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(s.cancel) } }
+            )
         }
     }
 }

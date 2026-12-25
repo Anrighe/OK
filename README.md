@@ -24,6 +24,9 @@
 - Most used cards listed first
 - Home screen shortcuts to cards
 - Favorites, notes and colors per card
+- Delete confirmation and duplicate code warning
+- Rotate barcodes
+- Optional app lock (fingerprint or screen lock), off by default
 - Italian and English; system, light and dark themes
 - Cards stored locally on the device
 - Android Auto Backup to Google
