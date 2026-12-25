@@ -5,8 +5,8 @@ set "ANDROID_SDK_ROOT=C:\Android"
 
 where gradle >nul 2>nul
 if errorlevel 1 (
-  echo Gradle non trovato.
-  echo Installa Gradle 8.11.1 e aggiungi la cartella bin al PATH.
+  echo Gradel was not found.
+  echo Install Grade 8.11.1 and add the bin directory to PATH environment variable.
   echo Download: https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
   pause
   exit /b 1
@@ -16,7 +16,7 @@ echo Building OK...
 gradle --no-daemon assembleDebug
 if errorlevel 1 (
   echo.
-  echo Build fallita. Controlla gli errori mostrati sopra.
+  echo Build failed. Check the errors above.
   pause
   exit /b 1
 )
@@ -24,10 +24,10 @@ if errorlevel 1 (
 if not exist output mkdir output
 copy /Y "app\build\outputs\apk\debug\app-debug.apk" "output\OK-debug.apk" >nul
 if errorlevel 1 (
-  echo APK non trovato nella cartella di output di Gradle.
+  echo APK non found in the Gradle output directory.
   pause
   exit /b 1
 )
 echo.
-echo APK creato: %CD%\output\OK-debug.apk
+echo created APK: %CD%\output\OK-debug.apk
 pause

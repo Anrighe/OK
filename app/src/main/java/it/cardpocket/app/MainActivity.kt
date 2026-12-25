@@ -1,5 +1,10 @@
 package it.cardpocket.app
 
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.FilterQuality
 import com.google.mlkit.vision.barcode.common.Barcode
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Star
@@ -104,7 +109,8 @@ private data class Strings(
     val photoOrEmoji: String, val edit: String, val exportWallet: String, val importWallet: String,
     val importWarning: String, val exportSuccess: String, val importSuccess: String,
     val operationFailed: String, val scanImage: String, val addShortcut: String,
-    val system: String, val note: String, val color: String, val favorite: String
+    val system: String, val note: String, val color: String, val favorite: String,
+    val version: String
 )
 
 private fun strings(language: Language) = if (language == Language.EN) Strings(
@@ -122,7 +128,7 @@ private fun strings(language: Language) = if (language == Language.EN) Strings(
     importWarning = "Importing a wallet replaces the cards currently on this device. Continue?",
     exportSuccess = "Wallet exported", importSuccess = "Wallet imported",
     operationFailed = "Operation failed", scanImage = "Scan from image", addShortcut = "Add to home screen",
-    system = "System", note = "Notes", color = "Color", favorite = "Favorite"
+    system = "System", note = "Notes", color = "Color", favorite = "Favorite", version = "Version"
 ) else Strings(
     cards = "carte", search = "Cerca una carta", emptyTitle = "Il tuo portafoglio è vuoto",
     emptyBody = "Aggiungi una carta scansionando il codice o inserendolo manualmente.",
@@ -138,7 +144,7 @@ private fun strings(language: Language) = if (language == Language.EN) Strings(
     importWarning = "L'importazione sostituirà le carte presenti su questo dispositivo. Continuare?",
     exportSuccess = "Portafoglio esportato", importSuccess = "Portafoglio importato",
     operationFailed = "Operazione non riuscita", scanImage = "Scansiona da immagine", addShortcut = "Aggiungi alla schermata Home",
-    system = "Sistema", note = "Note", color = "Colore", favorite = "Preferita"
+    system = "Sistema", note = "Note", color = "Colore", favorite = "Preferita", version = "Versione"
 )
 
 class MainActivity : ComponentActivity() {
@@ -278,6 +284,7 @@ private fun OkApp(activity: Activity) {
     var pendingPhoto by remember { mutableStateOf<String?>(null) }
     var emoji by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var showAbout by remember { mutableStateOf(false) }
     var color by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var photoFile by remember { mutableStateOf<File?>(null) }
@@ -339,7 +346,11 @@ private fun OkApp(activity: Activity) {
     MaterialTheme(colorScheme = colors) {
         Scaffold(
             topBar = { TopAppBar(
-                title = { Text("OK", fontWeight = FontWeight.Bold) },
+                title = {
+                    Row(Modifier.clickable { showAbout = true }, verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.logo), null, Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
+                    }
+                },
                 actions = {
                     Text("${cards.size} ${s.cards}", modifier = Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.primary)
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = s.settings) }
@@ -477,6 +488,19 @@ private fun OkApp(activity: Activity) {
             }) { Text(s.cancel) } }
         )
 
+        if (showAbout) {
+            val uriHandler = LocalUriHandler.current
+            val url = "https://github.com/Anrighe/OK"
+            AlertDialog(
+                onDismissRequest = { showAbout = false },
+                title = { Text("OK - Odio Klarna") },
+                text = { Column {
+                    Text("${s.version} ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}")
+                    TextButton(onClick = { uriHandler.openUri(url) }) { Text(url) }
+                } },
+                confirmButton = { TextButton(onClick = { showAbout = false }) { Text(s.close) } }
+            )
+        }
         selected?.let { card ->
             Dialog(onDismissRequest = { selected = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 val window = (LocalView.current.parent as DialogWindowProvider).window
@@ -564,20 +588,19 @@ private fun BarcodeView(value: String, format: String, invalidMessage: String, m
     val matrix = remember(value, format) {
         try {
             val f = runCatching { BarcodeFormat.valueOf(format) }.getOrDefault(BarcodeFormat.CODE_128)
-            MultiFormatWriter().encode(value, f, 1000, 500)
+            MultiFormatWriter().encode(value, f, 1, 1)
         } catch (_: Exception) { null }
     }
     if (matrix == null) Text(invalidMessage, color = Color.Red)
-    else Canvas(modifier.background(Color.White).padding(5.dp)) {
-        val scale = minOf(size.width / matrix.width, size.height / matrix.height)
-        val renderedWidth = matrix.width * scale
-        val renderedHeight = matrix.height * scale
-        val offsetX = (size.width - renderedWidth) / 2f
-        val offsetY = (size.height - renderedHeight) / 2f
-        for (x in 0 until matrix.width) for (y in 0 until matrix.height) if (matrix[x, y]) {
-            drawRect(Color.Black,
-                androidx.compose.ui.geometry.Offset(offsetX + x * scale, offsetY + y * scale),
-                androidx.compose.ui.geometry.Size(scale + .25f, scale + .25f))
+    else {
+        val bitmap = remember(matrix) {
+            val pixels = IntArray(matrix.width * matrix.height) {
+                if (matrix[it % matrix.width, it / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+            Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
+        Image(bitmap, null, modifier.background(Color.White).padding(5.dp),
+            contentScale = if (matrix.height == 1) ContentScale.FillBounds else ContentScale.Fit,
+            filterQuality = FilterQuality.None)
     }
 }
